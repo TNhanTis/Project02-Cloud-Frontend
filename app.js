@@ -167,7 +167,7 @@ function renderTasks(data) {
 
           <div class="task-meta">
             <span class="badge ${statusClass}">${task.status}</span>
-            <span class="badge">${task.userId || "unknown-user"}</span>
+            <span class="badge">${escapeHtml(task.userId || "unknown-user")}</span>
           </div>
 
           <div class="task-footer">
@@ -209,9 +209,9 @@ function applyFiltersAndRender() {
   renderTasks(getFilteredTasks());
 }
 
-function showAppForUser(userDisplayName) {
-  state.user = userDisplayName;
-  elements.userPill.textContent = userDisplayName;
+function showAppForUser(userId, userEmail) {
+  state.user = userId;
+  elements.userPill.textContent = userEmail || userId;
   elements.userPill.title = "Cognito auth mode";
   toggleApp(true);
   setMessage("Signed in successfully.", "success");
@@ -237,7 +237,32 @@ function showVerifyForm() {
 
 function showAuth() {
   state.user = null;
+  state.tasks = [];
+  renderTasks([]);
+  
   sessionStorage.removeItem(STORAGE_KEYS.jwtToken);
+
+  // Wipe all Cognito-related keys from localStorage and sessionStorage to prevent auto-login on F5
+  for (let i = localStorage.length - 1; i >= 0; i--) {
+    const key = localStorage.key(i);
+    if (key && key.startsWith("CognitoIdentityServiceProvider")) {
+      localStorage.removeItem(key);
+    }
+  }
+
+  for (let i = sessionStorage.length - 1; i >= 0; i--) {
+    const key = sessionStorage.key(i);
+    if (key && (key.startsWith("CognitoIdentityServiceProvider") || key === STORAGE_KEYS.jwtToken)) {
+      sessionStorage.removeItem(key);
+    }
+  }
+
+  if (userPool) {
+    const cognitoUser = userPool.getCurrentUser();
+    if (cognitoUser) {
+      cognitoUser.signOut();
+    }
+  }
   toggleApp(false);
   showLoginForm();
   setMessage("", "info");
@@ -265,7 +290,18 @@ async function loginUser(email, password) {
       onSuccess: (result) => {
         const idToken = result.getIdToken().getJwtToken();
         sessionStorage.setItem(STORAGE_KEYS.jwtToken, idToken);
-        resolve({ accessToken: idToken, username: email });
+        
+        let sub = email;
+        let userEmail = email;
+        try {
+          const payload = result.getIdToken().decodePayload();
+          sub = payload.sub || email;
+          userEmail = payload.email || email;
+        } catch (e) {
+          console.error("Failed to decode token payload:", e);
+        }
+
+        resolve({ userId: sub, email: userEmail });
       },
       onFailure: (err) => reject(err),
       newPasswordRequired: () => reject(new Error("New password required.")),
@@ -320,6 +356,11 @@ async function fetchTasks() {
     },
   });
 
+  if (response.status === 401 || response.status === 403) {
+    showAuth();
+    throw new Error("Session expired. Please log in again.");
+  }
+
   if (!response.ok) {
     throw new Error(`Failed to fetch tasks: ${response.status}`);
   }
@@ -338,6 +379,11 @@ async function createTask(task) {
     },
     body: JSON.stringify(task),
   });
+
+  if (response.status === 401 || response.status === 403) {
+    showAuth();
+    throw new Error("Session expired. Please log in again.");
+  }
 
   if (!response.ok) {
     throw new Error(`Failed to create task: ${response.status}`);
@@ -359,6 +405,11 @@ async function updateTask(taskId, task) {
     },
   );
 
+  if (response.status === 401 || response.status === 403) {
+    showAuth();
+    throw new Error("Session expired. Please log in again.");
+  }
+
   if (!response.ok) {
     throw new Error(`Failed to update task: ${response.status}`);
   }
@@ -376,6 +427,11 @@ async function deleteTask(taskId) {
       },
     },
   );
+
+  if (response.status === 401 || response.status === 403) {
+    showAuth();
+    throw new Error("Session expired. Please log in again.");
+  }
 
   if (!response.ok) {
     throw new Error(`Failed to delete task: ${response.status}`);
@@ -455,7 +511,7 @@ function initEvents() {
 
     try {
       const result = await loginUser(email, password);
-      showAppForUser(result.username);
+      showAppForUser(result.userId, result.email);
       await refreshTasks();
     } catch (error) {
       setMessage(error.message || "Login failed.", "error");
@@ -572,18 +628,14 @@ function initEvents() {
     try {
       if (state.editingTaskId) {
         await updateTask(state.editingTaskId, payload);
-        state.tasks = state.tasks.map((task) =>
-          task.taskId === state.editingTaskId ? payload : task,
-        );
         setMessage("Task updated successfully.", "success");
       } else {
         await createTask(payload);
-        state.tasks = [payload, ...state.tasks];
         setMessage("Task created successfully.", "success");
       }
 
       closeModal();
-      applyFiltersAndRender();
+      await refreshTasks();
     } catch (error) {
       setMessage(error.message || "Could not save task.", "error");
     }
@@ -614,7 +666,17 @@ function initAppState() {
         const idToken = session.getIdToken().getJwtToken();
         sessionStorage.setItem(STORAGE_KEYS.jwtToken, idToken);
 
-        showAppForUser(cognitoUser.getUsername());
+        let sub = cognitoUser.getUsername();
+        let userEmail = cognitoUser.getUsername();
+        try {
+          const payload = session.getIdToken().decodePayload();
+          sub = payload.sub || sub;
+          userEmail = payload.email || userEmail;
+        } catch (e) {
+          console.error("Failed to decode session token payload:", e);
+        }
+
+        showAppForUser(sub, userEmail);
         refreshTasks();
       });
       return;
@@ -624,7 +686,7 @@ function initAppState() {
   // Fallback to sessionStorage
   const token = sessionStorage.getItem(STORAGE_KEYS.jwtToken);
   if (token) {
-    showAppForUser("Authenticated user");
+    showAppForUser("Authenticated user", "Authenticated user");
     refreshTasks();
   } else {
     showAuth();
