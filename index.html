@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Serverless Task Management Web Application"
+    />
+    <title>Serverless Task Manager</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script src="https://unpkg.com/amazon-cognito-identity-js@6.0.1/dist/amazon-cognito-identity.min.js"></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Serverless Task Management</p>
+          <h1>Task Manager</h1>
+          <p class="subtitle">
+            AWS Cognito, API Gateway, DynamoDB, S3/CloudFront.
+          </p>
+        </div>
+        <div class="topbar-actions">
+          <span id="user-pill" class="user-pill is-hidden"></span>
+          <button id="btn-logout" class="btn btn-ghost is-hidden" type="button">
+            Logout
+          </button>
+        </div>
+      </header>
+
+      <main>
+        <div
+          id="status-message"
+          class="status-message is-hidden"
+          aria-live="polite"
+        ></div>
+
+        <section id="auth-section" class="panel auth-grid">
+          <article class="hero-card">
+            <p class="eyebrow">Secure access</p>
+            <h2>Organize work in one clean SPA</h2>
+            <p>
+              Login with Cognito, then manage tasks through a fast client-side
+              interface with API-backed CRUD.
+            </p>
+            <ul class="feature-list">
+              <li>JWT stored in sessionStorage after login</li>
+              <li>Modal-based task create and update flow</li>
+              <li>Priority and due-date filtering</li>
+            </ul>
+          </article>
+
+          <!-- CARD 1: LOGIN -->
+          <article id="login-card" class="form-card">
+            <div class="card-heading">
+              <h3>Login</h3>
+              <p>Use your Cognito credentials to access the task board.</p>
+            </div>
+            <form id="login-form" class="form-stack" autocomplete="on">
+              <label for="login-email">Email</label>
+              <input
+                id="login-email"
+                name="email"
+                type="email"
+                placeholder="you@example.com"
+                required
+              />
+
+              <label for="login-password">Password</label>
+              <input
+                id="login-password"
+                name="password"
+                type="password"
+                placeholder="Enter your password"
+                required
+              />
+
+              <button class="btn btn-primary" type="submit">Sign In</button>
+            </form>
+            <p style="margin-top: 16px; font-size: 0.9rem; text-align: center; color: var(--muted); display: flex; flex-direction: column; gap: 8px;">
+              <span>Don't have an account? <a href="#" id="link-go-to-signup" style="color: var(--text); font-weight: 600; text-decoration: none;">Sign Up</a></span>
+              <span>Need to activate your account? <a href="#" id="link-go-to-verify" style="color: var(--text); font-weight: 600; text-decoration: none;">Verify Account</a></span>
+            </p>
+          </article>
+
+          <!-- CARD 2: SIGN UP -->
+          <article id="signup-card" class="form-card is-hidden">
+            <div class="card-heading">
+              <h3>Sign Up</h3>
+              <p>Create a new Cognito account.</p>
+            </div>
+            <form id="signup-form" class="form-stack" autocomplete="on">
+              <label for="signup-name">Name</label>
+              <input
+                id="signup-name"
+                name="name"
+                type="text"
+                placeholder="Your name"
+                required
+              />
+
+              <label for="signup-email">Email</label>
+              <input
+                id="signup-email"
+                name="email"
+                type="email"
+                placeholder="you@example.com"
+                required
+              />
+
+              <label for="signup-password">Password</label>
+              <input
+                id="signup-password"
+                name="password"
+                type="password"
+                placeholder="Create a secure password"
+                required
+              />
+
+              <button class="btn btn-secondary" type="submit">
+                Create Account
+              </button>
+            </form>
+            <p style="margin-top: 16px; font-size: 0.9rem; text-align: center; color: var(--muted);">
+              Already have an account? <a href="#" id="link-go-to-login" style="color: var(--text); font-weight: 600; text-decoration: none;">Sign In</a>
+            </p>
+          </article>
+
+          <!-- CARD 3: VERIFICATION -->
+          <article id="verify-card" class="form-card is-hidden">
+            <div class="card-heading">
+              <h3>Verify Account</h3>
+              <p>Enter the 6-digit confirmation code sent to your email.</p>
+            </div>
+            <form id="verify-form" class="form-stack">
+              <label for="verify-email">Email Address</label>
+              <input
+                id="verify-email"
+                type="email"
+                placeholder="you@example.com"
+                required
+              />
+
+              <label for="verification-code">Verification Code</label>
+              <input
+                id="verification-code"
+                type="text"
+                placeholder="Enter 6-digit code"
+                required
+              />
+              <button class="btn btn-primary" type="submit">Verify Account</button>
+            </form>
+            <p style="margin-top: 16px; font-size: 0.9rem; text-align: center; color: var(--muted);">
+              Back to <a href="#" id="link-verify-to-login" style="color: var(--text); font-weight: 600; text-decoration: none;">Sign In</a>
+            </p>
+          </article>
+        </section>
+
+        <section id="app-section" class="panel app-section is-hidden">
+          <div class="section-header">
+            <div>
+              <p class="eyebrow">Task board</p>
+              <h2>Your tasks</h2>
+            </div>
+            <button id="btn-open-modal" class="btn btn-primary" type="button">
+              Add Task
+            </button>
+          </div>
+
+          <div class="filter-bar">
+            <div class="field-group compact">
+              <label for="filter-priority">Priority</label>
+              <select id="filter-priority">
+                <option value="all">All</option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+              </select>
+            </div>
+
+            <div class="field-group compact">
+              <label for="filter-dueDate">Due date</label>
+              <input id="filter-dueDate" type="date" />
+            </div>
+
+            <button id="btn-clear-filters" class="btn btn-ghost" type="button">
+              Clear Filters
+            </button>
+          </div>
+
+
+          <div id="task-list" class="task-grid" aria-live="polite"></div>
+        </section>
+      </main>
+    </div>
+
+    <div id="task-modal" class="modal is-hidden" aria-hidden="true">
+      <div class="modal-backdrop" data-close-modal="true"></div>
+      <div
+        class="modal-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-title"
+      >
+        <div class="modal-header">
+          <div>
+            <p class="eyebrow">Task editor</p>
+            <h3 id="modal-title">Add Task</h3>
+          </div>
+          <button
+            id="btn-close-modal"
+            class="icon-btn"
+            type="button"
+            aria-label="Close modal"
+          >
+            &times;
+          </button>
+        </div>
+
+        <form id="task-form" class="form-stack modal-form">
+          <input type="hidden" id="task-id" />
+
+          <label for="task-title">Title</label>
+          <input id="task-title" type="text" maxlength="120" required />
+
+          <label for="task-description">Description</label>
+          <textarea
+            id="task-description"
+            rows="4"
+            maxlength="1000"
+            required
+          ></textarea>
+
+          <div class="two-col">
+            <div class="field-group">
+              <label for="task-priority">Priority</label>
+              <select id="task-priority" required>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="task-dueDate">Due date</label>
+              <input id="task-dueDate" type="date" required />
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="task-status">Status</label>
+            <select id="task-status" required>
+              <option value="pending">Pending</option>
+              <option value="done">Done</option>
+            </select>
+          </div>
+
+          <div class="modal-actions">
+            <button class="btn btn-primary" type="submit" id="btn-save-task">
+              Save Task
+            </button>
+            <button class="btn btn-ghost" type="button" id="btn-cancel-task">
+              Cancel
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <script src="app.js?v=2"></script>
+  </body>
+</html>
